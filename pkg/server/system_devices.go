@@ -323,9 +323,16 @@ func systemOem(cpu kubevirt.CPUTopology) *redfish.SystemOem {
 }
 
 // withNodeName adds the node a running VM is scheduled on to the ComputerSystem
-// Oem, creating it if the vCPU layout left it nil. A stopped VM, or one whose VMI
-// cannot be read, gets no node name; the System still answers.
-func (s *Server) withNodeName(oem *redfish.SystemOem, namespace, vmName string) *redfish.SystemOem {
+// Oem, creating it if the vCPU layout left it nil. It does so only when the
+// chassis the request was authorised through sets expose_node_name; any other
+// chassis, including one a config reload has just removed, gets the Oem back
+// untouched and no VMI is read. A stopped VM, or one whose VMI cannot be read,
+// gets no node name; the System still answers.
+func (s *Server) withNodeName(oem *redfish.SystemOem, chassisName, namespace, vmName string) *redfish.SystemOem {
+	chassis, err := s.currentConfig().GetChassisByName(chassisName)
+	if err != nil || !chassis.ExposeNodeName {
+		return oem
+	}
 	node, err := s.kubevirtClient.GetVMNodeName(namespace, vmName)
 	if err != nil {
 		logger.Error("Failed to get the node of VM %s/%s, leaving it out of the response: %v", namespace, vmName, err)

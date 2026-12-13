@@ -660,6 +660,12 @@ func isResetActionPath(pathParts []string) bool {
 	return len(pathParts) == 7 && pathParts[5] == "Actions" && pathParts[6] == "ComputerSystem.Reset"
 }
 
+// isSystemPath reports whether pathParts (the split request path) is
+// exactly /redfish/v1/Systems/{id}, with an optional trailing slash.
+func isSystemPath(pathParts []string) bool {
+	return len(pathParts) == 5 || (len(pathParts) == 6 && pathParts[5] == "")
+}
+
 // handleSystem handles individual system (VM) endpoints.
 // It returns detailed information about a specific virtual machine.
 //
@@ -693,24 +699,8 @@ func (s *Server) handleSystem(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Hardware sub-resources: Memory, Processors, Storage, EthernetInterfaces.
-	// This must come before the PATCH branch below, which takes every PATCH
-	// whatever its path: otherwise a PATCH to a read-only resource is treated as
-	// a boot update instead of being answered with 405.
-	if len(pathParts) >= 6 && (pathParts[5] == "Memory" || pathParts[5] == "Processors" || pathParts[5] == "Storage" || pathParts[5] == "EthernetInterfaces") {
-		if !s.validateMethod(w, r, []string{"GET"}) {
-			return
-		}
-		namespace, vmName, _, ok := s.resolveSystemVMandCheckAccess(w, r, systemName)
-		if !ok {
-			return
-		}
-		s.handleSystemDevices(w, r, namespace, vmName, pathParts)
-		return
-	}
-
-	// Handle boot configuration updates
-	if r.Method == "PATCH" {
+	// Handle boot configuration updates, which only the system itself accepts
+	if r.Method == "PATCH" && isSystemPath(pathParts) {
 		s.handleBootUpdate(w, r, systemName)
 		return
 	}
@@ -728,6 +718,12 @@ func (s *Server) handleSystem(w http.ResponseWriter, r *http.Request) {
 
 	namespace, vmName, chassisName, ok := s.resolveSystemVMandCheckAccess(w, r, systemName)
 	if !ok {
+		return
+	}
+
+	// Hardware sub-resources: Memory, Processors, Storage, EthernetInterfaces
+	if len(pathParts) >= 6 && (pathParts[5] == "Memory" || pathParts[5] == "Processors" || pathParts[5] == "Storage" || pathParts[5] == "EthernetInterfaces") {
+		s.handleSystemDevices(w, r, namespace, vmName, pathParts)
 		return
 	}
 
@@ -772,7 +768,7 @@ func (s *Server) buildComputerSystem(namespace, vmName, chassisName string, boot
 
 	// Get real CPU information
 	procSummary, sysOem := s.processorFields(namespace, vmName)
-	sysOem = s.withNodeName(sysOem, namespace, vmName)
+	sysOem = s.withNodeName(sysOem, chassisName, namespace, vmName)
 
 	identity := s.identityFields(namespace, vmName)
 

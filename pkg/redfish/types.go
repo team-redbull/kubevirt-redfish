@@ -146,7 +146,8 @@ type ProcessorSummary struct {
 }
 
 // SystemOem carries vendor extensions of a ComputerSystem. NodeName is the
-// Kubernetes node a running VM is scheduled on; omitted when it is not running.
+// Kubernetes node a running VM is scheduled on; it is set only for a chassis
+// that opts in with expose_node_name, and omitted when the VM is not running.
 type SystemOem struct {
 	KubeVirt struct {
 		Processors *OemProcessors `json:"Processors,omitempty"`
